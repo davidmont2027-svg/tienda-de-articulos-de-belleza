@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es-MX">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tienda de belleza · Muestra</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff5f7;color:#40182f;font:16px system-ui,sans-serif}main{max-width:960px;margin:auto;padding:20px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:700}.hero{border-radius:24px;background:#521d3e;color:white;padding:clamp(20px,5vw,55px);margin:20px 0}h1{font:clamp(2.5rem,7vw,4.5rem) Georgia;margin:0}.hero p{margin-bottom:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}article,section.checkout{background:white;border:1px solid #ebd0dc;border-radius:18px;padding:14px}article h3{font-size:1rem;margin:10px 0 4px}.product-art{display:grid;place-items:center;background:#fbe4ec;border-radius:12px;min-height:100px;font-size:3.5rem}button{background:#702b51;color:white;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:650;cursor:pointer;min-height:44px}button:disabled{opacity:.55;cursor:default}article button{width:100%}.checkout{margin-top:24px}fieldset{border:1px solid #ebd0dc;border-radius:10px;margin:18px 0;padding:12px}label{display:block;padding:6px 0}textarea{width:100%;font:inherit;padding:8px}.line{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #ebd0dc}.quantity{display:flex;align-items:center;gap:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#fbe4ec;font:inherit}[hidden]{display:none!important}
+</style>
+<main>
+<header><span>✦ Tienda de belleza</span><button id="view-cart">Carrito (<span id="count">0</span>)</button></header>
+<div class="hero"><h1>Tu próxima rutina</h1><p>Maquillaje, cuidado de la piel y fragancias.</p></div>
+<p>Vista de prueba con productos y precios de ejemplo.</p>
+<h2>Catálogo</h2><div class="grid" id="catalog"></div>
+<section class="checkout" id="cart" aria-labelledby="cart-title">
+<h2 id="cart-title" tabindex="-1">Tu carrito</h2>
+<p id="empty">Agrega un producto para preparar tu pedido.</p><div id="items"></div>
+<form id="order" hidden>
+<fieldset><legend>¿Cómo quieres recibir tu compra?</legend>
+<label><input type="radio" name="delivery" value="pickup" checked> Recoger en un punto acordado</label>
+<label><input type="radio" name="delivery" value="courier"> Envío por mandadito</label>
+<div id="address-field" hidden><label for="address">Colonia y dirección de entrega</label><textarea id="address" rows="2"></textarea></div>
+</fieldset>
+<p><strong>Subtotal de productos:</strong> <span id="subtotal"></span></p>
+<p id="delivery-note"></p>
+<p><strong>Pago por transferencia</strong></p>
+<p>La tienda comparte los datos y el importe final cuando confirma el pedido. El pago queda pendiente de verificar.</p>
+<button>Ver resumen del pedido</button>
+<div id="summary" hidden aria-live="polite"><pre id="summary-text"></pre></div>
+</form>
+</section>
+</main>
+<script>
+const products = [
+  {name:'Labial mate', price:129, icon:'💄', detail:'Rosa terracota'},
+  {name:'Rubor compacto', price:159, icon:'🌸', detail:'Rosa suave'},
+  {name:'Crema facial', price:189, icon:'🫙', detail:'Hidratante'},
+  {name:'Fragancia floral', price:249, icon:'🌷', detail:'Aroma floral'},
+  {name:'Máscara de pestañas', price:149, icon:'✨', detail:'Negro intenso'}
+];
+const get = id => document.getElementById(id);
+const cart = new Map();
+const currency = new Intl.NumberFormat('es-MX', {style:'currency', currency:'MXN'});
+const money = amount => currency.format(amount) + ' MXN';
+const isCourier = () => new FormData(get('order')).get('delivery') === 'courier';
+const total = () => [...cart].reduce((sum, [index, count]) => sum + products[index].price * count, 0);
+function updateDelivery() {
+  get('address-field').hidden = !isCourier();
+  get('address').required = isCourier();
+  get('delivery-note').textContent = isCourier() ? 'Mandadito por cotizar. Espera el total final antes de transferir.' : 'Recogida sin costo. El punto y la hora se acuerdan con la tienda.';
+  get('summary').hidden = true;
+}
+function updateCart(index, change) {
+  const count = (cart.get(index) || 0) + change;
+  if (count > 0) cart.set(index, count);
+  else cart.delete(index);
+  get('count').textContent = [...cart.values()].reduce((sum, value) => sum + value, 0);
+  get('items').innerHTML = [...cart].map(([id, quantity]) => {
+    const product = products[id];
+    return '<div class="line"><span>' + product.name + '<br><strong>' + money(product.price * quantity) + '</strong></span><div class="quantity"><button type="button" data-id="' + id + '" data-change="-1" aria-label="Quitar una unidad de ' + product.name + '">−</button><span>' + quantity + '</span><button type="button" data-id="' + id + '" data-change="1" aria-label="Agregar una unidad de ' + product.name + '">+</button></div></div>';
+  }).join('');
+  get('subtotal').textContent = money(total());
+  get('empty').hidden = cart.size > 0;
+  get('order').hidden = cart.size === 0;
+  updateDelivery();
+}
+get('catalog').innerHTML = products.map((product, index) =>
+  '<article><div class="product-art" aria-hidden="true">' + product.icon + '</div><h3>' + product.name + '</h3><div>' + product.detail + '</div><p><strong>' + money(product.price) + '</strong></p><button type="button" data-id="' + index + '" data-change="1" aria-label="Agregar ' + product.name + '">Agregar</button></article>'
+).join('');
+document.addEventListener('click', event => {
+  const button = event.target.closest('button[data-id]');
+  if (button) updateCart(Number(button.dataset.id), Number(button.dataset.change));
+});
+get('view-cart').addEventListener('click', () => get('cart-title').focus());
+get('order').addEventListener('change', updateDelivery);
+get('address').addEventListener('input', () => {
+  get('address').setCustomValidity(get('address').value.trim() ? '' : 'Escribe la dirección de entrega.');
+  get('summary').hidden = true;
+});
+get('order').addEventListener('submit', event => {
+  event.preventDefault();
+  const lines = [...cart].map(([index, count]) => count + ' × ' + products[index].name + ' · ' + money(count * products[index].price));
+  const delivery = isCourier() ? 'Mandadito por cotizar\nDirección: ' + get('address').value.trim() : 'Recoger en un punto acordado';
+  get('summary-text').textContent = ['Pedido de prueba', ...lines, 'Subtotal: ' + money(total()), delivery, 'Pago: transferencia pendiente de verificar', 'Este resumen es de prueba y no se envía.'].join('\n');
+  get('summary').hidden = false;
+});
+updateDelivery();
+</script>
+</html>
