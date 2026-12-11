@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="es-MX">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Panel de la tienda de belleza</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff5f7;color:#40182f;font:16px system-ui}main{width:min(calc(100% - 24px),680px);margin:24px auto}h1{font:2.3rem Georgia;margin:0 0 8px}h2{margin:0 0 14px}section{padding:18px;background:white;border:1px solid #eccfdd;border-radius:16px;margin:14px 0}.stack,label{display:grid;gap:6px}.stack{gap:14px}input,select,button{font:inherit;min-width:0}input:not([type=checkbox]),select{width:100%;min-height:44px;padding:8px;border:1px solid #bd87a5;border-radius:8px;color:inherit;background:white}button{border:0;border-radius:9px;background:#702b51;color:white;padding:10px 14px;min-height:44px;cursor:pointer}button.secondary{background:#f2dce9;color:#4a1c38}button:disabled{opacity:.55}.check{display:flex;align-items:center;gap:8px}.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid #eccfdd;padding:10px 0}.row img{width:52px;height:52px;object-fit:cover;border-radius:8px}.row span{flex:1;min-width:100px;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-wrap:wrap}[hidden]{display:none!important}
+</style></head>
+<body><main><h1>Panel de la tienda</h1><p id="notice" role="status"></p>
+<section id="access"><h2 id="auth-title">Iniciar sesión</h2>
+<form id="auth-form" class="stack"><label>Correo<input name="email" type="email" autocomplete="username" required></label>
+<label>Contraseña de la tienda<input name="password" type="password" autocomplete="current-password" required></label>
+<div class="actions"><button id="auth-submit">Entrar</button><button type="button" class="secondary" id="auth-switch">Activar mi cuenta</button></div></form>
+</section>
+<div id="admin" hidden>
+<section><div class="actions"><button type="button" class="secondary" id="sign-out">Cerrar sesión</button></div></section>
+<section id="editor"><h2 id="product-title">Agregar producto</h2>
+<form id="product-form" class="stack">
+<label>Nombre<input name="name" maxlength="80" required></label>
+<label>Descripción o variante<input name="detail" maxlength="180"></label>
+<label>Precio en pesos mexicanos<input name="price" type="number" inputmode="decimal" step=".01" min=".01" max="999999.99" required></label>
+<label>Categoría<select name="category" required><option value="">Elige una categoría</option><option value="rostro">Rostro</option><option value="ojos">Ojos</option><option value="labios">Labios</option><option value="piel">Cuidado facial</option><option value="cuerpo">Cuerpo</option><option value="accesorios">Accesorios</option><option value="bisuteria">Bisutería</option><option value="collabs">Colaboraciones</option><option value="cabello">Cabello</option></select></label>
+<label>Foto o captura<input name="photo" type="file" accept="image/*" required></label>
+<label class="check"><input name="active" type="checkbox" checked> Disponible</label>
+<label class="check"><input name="featured" type="checkbox"> Mostrar en Novedades</label>
+<div class="actions"><button id="save">Guardar producto</button><button type="button" class="secondary" id="cancel" hidden>Cancelar edición</button></div>
+</form><p id="product-status" role="status"></p></section>
+<section><h2>Mis productos</h2><div id="products"></div><div class="actions" id="paging" hidden><button type="button" class="secondary" id="previous">Anterior</button><button type="button" class="secondary" id="next">Siguiente</button></div></section>
+</div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const get = id => document.getElementById(id);
+const notice = get('notice');
+const productStatus = get('product-status');
+const authForm = get('auth-form');
+const productForm = get('product-form');
+const fields = productForm.elements;
+const money = new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+const pageSize = 12;
+let page = 0;
+let selected = null;
+let signup = false;
+let accountVersion = 0;
+let client;
+
+function setAuthMode(create) {
+  signup = create;
+  get('auth-title').textContent = create ? 'Activar mi cuenta' : 'Iniciar sesión';
+  get('auth-submit').textContent = create ? 'Enviar confirmación' : 'Entrar';
+  get('auth-switch').textContent = create ? 'Volver a iniciar sesión' : 'Activar mi cuenta';
+  authForm.elements.password.minLength = create ? 12 : 1;
+  authForm.elements.password.autocomplete = create ? 'new-password' : 'current-password';
+}
+get('auth-switch').onclick = () => {notice.textContent = ''; setAuthMode(!signup);};
+
+async function syncAccess(session) {
+  const version = ++accountVersion;
+  get('admin').hidden = true;
+  get('access').hidden = false;
+  if (!session) return;
+  const {data,error} = await client.from('catalog_admins').select('user_id').eq('user_id',session.user.id).maybeSingle();
+  if (version !== accountVersion) return;
+  if (error || !data) {
+    await client.auth.signOut({scope:'local'});
+    notice.textContent = 'Este correo aún no tiene permiso para administrar la tienda.';
+    return;
+  }
+  get('access').hidden = true;
+  get('admin').hidden = false;
+  notice.textContent = '';
+  await loadProducts();
+}
+
+authForm.onsubmit = async event => {
+  event.preventDefault();
+  if (!client) return;
+  const button = get('auth-submit');
+  button.disabled = true;
+  notice.textContent = signup ? 'Solicitando confirmación…' : 'Iniciando sesión…';
+  const email = authForm.elements.email.value.trim().toLowerCase();
+  const password = authForm.elements.password.value;
+  try {
+    if (signup) {
+      const {error} = await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin + location.pathname}});
+      if (error) throw error;
+      authForm.reset();
+      setAuthMode(false);
+      notice.textContent = 'Revisa tu correo y confirma tu cuenta. Después vuelve a esta página.';
+    } else {
+      const {data,error} = await client.auth.signInWithPassword({email,password});
+      if (error) throw error;
+      authForm.reset();
+      await syncAccess(data.session);
+    }
+  } catch (error) {
+    notice.textContent = error.code === 'email_address_not_authorized'
+      ? 'El envío de confirmaciones aún no está habilitado para este correo.'
+      : error.code === 'email_not_confirmed'
+        ? 'Primero confirma tu correo.'
+        : 'No se pudo completar el acceso. Revisa el correo y la contraseña o intenta más tarde.';
+  } finally {button.disabled = false;}
+};
+
+function edit(product) {
+  selected = product?.id ?? null;
+  productForm.reset();
+  fields.photo.required = !selected;
+  get('product-title').textContent = selected ? 'Editar producto' : 'Agregar producto';
+  get('cancel').hidden = !selected;
+  if (!product) return;
+  fields.name.value = product.name;
+  fields.detail.value = product.detail;
+  fields.price.value = (product.price_cents / 100).toFixed(2);
+  fields.category.value = product.category;
+  fields.active.checked = product.active;
+  fields.featured.checked = product.featured;
+  get('editor').scrollIntoView({block:'start'});
+  fields.name.focus();
+}
+get('cancel').onclick = () => edit(null);
+get('sign-out').onclick = async () => {
+  await client.auth.signOut({scope:'local'});
+  edit(null);
+  await syncAccess(null);
+  notice.textContent = 'Sesión cerrada.';
+};
+
+function action(label, callback) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = label;
+  button.onclick = callback;
+  return button;
+}
+async function loadProducts() {
+  const start = page * pageSize;
+  const {data,error} = await client.from('products').select('id,name,detail,price_cents,category,photo,active,featured,archived')
+    .order('created_at',{ascending:false}).order('id').range(start,start+pageSize);
+  const list = get('products');
+  list.replaceChildren();
+  if (error) {list.textContent = 'No se pudieron cargar los productos.'; return;}
+  if (!data.length) list.textContent = 'Aún no hay productos guardados.';
+  get('paging').hidden = page === 0 && data.length <= pageSize;
+  get('previous').disabled = page === 0;
+  get('next').disabled = data.length <= pageSize;
+  for (const product of data.slice(0,pageSize)) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const image = document.createElement('img');
+    image.alt = '';
+    image.loading = 'lazy';
+    image.src = product.photo;
+    const label = document.createElement('span');
+    label.textContent = product.name + ' · ' + money.format(product.price_cents / 100) +
+      (product.archived ? ' · Oculto' : product.active ? '' : ' · Agotado');
+    row.append(image,label,action('Editar',() => edit(product)),action(product.archived ? 'Restaurar' : 'Quitar del catálogo',async event => {
+      event.target.disabled = true;
+      const {data:changed,error:failure} = await client.from('products').update({archived:!product.archived}).eq('id',product.id).select('id').single();
+      if (failure || !changed) {event.target.disabled = false; productStatus.textContent = 'No se pudo cambiar la visibilidad.'; return;}
+      productStatus.textContent = product.archived ? 'Producto restaurado.' : 'Producto quitado del catálogo.';
+      await loadProducts();
+    }));
+    list.append(row);
+  }
+}
+get('previous').onclick = () => {page = Math.max(0,page-1); void loadProducts();};
+get('next').onclick = () => {page += 1; void loadProducts();};
+
+async function photoData(file) {
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new Error('Usa una foto JPG, PNG o una captura compatible.');
+  try {
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1,900 / Math.max(bitmap.width,bitmap.height));
+    canvas.width = Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height = Math.max(1,Math.round(bitmap.height*scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = 'white';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    for (const quality of [.82,.65,.45,.28]) {
+      const result = canvas.toDataURL('image/jpeg',quality);
+      if (result.length <= 380000) return result;
+    }
+    throw new Error('La foto es demasiado grande.');
+  } finally {bitmap.close();}
+}
+
+productForm.onsubmit = async event => {
+  event.preventDefault();
+  const id = selected;
+  const product = {name:fields.name.value.trim(),detail:fields.detail.value.trim(),category:fields.category.value,
+    price_cents:Math.round(Number(fields.price.value)*100),active:fields.active.checked,featured:fields.featured.checked};
+  const photo = fields.photo.files[0];
+  get('save').disabled = true;
+  productStatus.textContent = 'Guardando…';
+  try {
+    if (photo) product.photo = await photoData(photo);
+    const table = client.from('products');
+    const mutation = id ? table.update(product).eq('id',id) : table.insert(product);
+    const {data,error} = await mutation.select('id').single();
+    if (error || !data) throw new Error('No se pudo guardar. Revisa los datos y vuelve a intentar.');
+    edit(null);
+    productStatus.textContent = 'Producto guardado.';
+    page = 0;
+    await loadProducts();
+  } catch (error) {productStatus.textContent = error.message;}
+  finally {get('save').disabled = false;}
+};
+async function start() {
+  if (!window.supabase) {notice.textContent = 'No se pudo cargar el acceso. Recarga la página.';return;}
+  client = window.supabase.createClient("https://xwaaehamqeovjhfxtlbl.supabase.co","sb_publishable_QlJzkal2e7Nsmqxer6FnVg_77V_HRpy");
+  const {data} = await client.auth.getSession();
+  await syncAccess(data.session);
+}
+start().catch(() => {notice.textContent = 'No se pudo conectar al panel. Intenta más tarde.';});
+</script></body></html>
