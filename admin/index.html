@@ -13,13 +13,14 @@
 <div class="actions"><button id="auth-submit">Entrar</button><button type="button" class="secondary" id="auth-switch">Activar mi cuenta</button></div></form>
 </section>
 <div id="admin" hidden>
-<section><div class="actions"><button type="button" class="secondary" id="sign-out">Cerrar sesión</button></div></section>
+<section><div class="actions"><a href="./catalogo.html" style="align-self:center;color:#702b51">Ver catálogo como comprador</a><button type="button" class="secondary" id="sign-out">Cerrar sesión</button></div></section>
 <section id="editor"><h2 id="product-title">Agregar producto</h2>
 <form id="product-form" class="stack">
 <label class="photo-picker"><strong>Agregar foto o captura</strong><span id="photo-label">Elige una imagen de tu celular</span><input name="photo" type="file" accept="image/*" required></label>
 <label>Nombre<input name="name" maxlength="80" required></label>
 
 <label>Precio en pesos mexicanos<input name="price" type="number" inputmode="decimal" step=".01" min=".01" max="999999.99" required></label>
+<label>Piezas en existencia<input name="stock" type="number" inputmode="numeric" min="0" max="999999" step="1" placeholder="Ej. 3" required></label>
 <label>Categoría<select name="category" required><option value="">Elige una categoría</option><option value="rostro">Rostro</option><option value="ojos">Ojos</option><option value="labios">Labios</option><option value="piel">Cuidado facial</option><option value="cuerpo">Cuerpo</option><option value="accesorios">Accesorios</option><option value="bisuteria">Bisutería</option><option value="collabs">Colaboraciones</option><option value="cabello">Cabello</option></select></label>
 
 <label>Detalles (opcional)<input name="detail" placeholder="Ej. Dorado, 2 cm" maxlength="180"></label>
@@ -28,7 +29,7 @@
 <aside class="product-preview" aria-labelledby="preview-title">
 <h3 id="preview-title">Así se verá en el catálogo</h3>
 <div class="preview-layout"><div class="preview-photo"><img id="preview-image" alt="Foto del producto" hidden><span id="preview-placeholder">Tu foto</span></div>
-<div><strong id="preview-name">Nombre del producto</strong><p id="preview-detail" hidden></p><p id="preview-price">Precio pendiente</p><p id="preview-availability" hidden>Agotado</p></div></div>
+<div><strong id="preview-name">Nombre del producto</strong><p id="preview-detail" hidden></p><p id="preview-price">Precio pendiente</p><p id="preview-availability">Existencias por confirmar</p></div></div>
 </aside>
 <div class="actions"><button id="save">Guardar producto</button><button type="button" class="secondary" id="cancel" hidden>Cancelar edición</button></div>
 </form><p id="product-status" role="status"></p></section>
@@ -129,7 +130,9 @@ function updateProductPreview() {
   get('preview-detail').textContent = detail;
   get('preview-detail').hidden = !detail;
   get('preview-price').textContent = price > 0 ? money.format(price) + ' MXN' : 'Precio pendiente';
-  get('preview-availability').hidden = fields.active.checked;
+  const count = fields.stock.valueAsNumber;
+  get('preview-availability').textContent = !fields.active.checked || count === 0 ? 'Agotado' :
+    !Number.isInteger(count) ? 'Existencias por confirmar' : count === 1 ? 'Queda 1 pieza' : 'Quedan ' + count + ' piezas';
 }
 productForm.addEventListener('input', updateProductPreview);
 fields.photo.addEventListener('change', showPreviewPhoto);
@@ -150,6 +153,7 @@ function edit(product) {
   fields.detail.value = product.detail;
   fields.price.value = (product.price_cents / 100).toFixed(2);
   fields.category.value = product.category;
+  fields.stock.value = product.stock ?? '';
   fields.active.checked = product.active;
   fields.featured.checked = product.featured;
   updateProductPreview();
@@ -174,7 +178,7 @@ function action(label, callback) {
 }
 async function loadProducts() {
   const start = page * pageSize;
-  const {data,error} = await client.from('products').select('id,name,detail,price_cents,category,photo,active,featured,archived')
+  const {data,error} = await client.from('products').select('id,name,detail,price_cents,category,photo,active,featured,archived,stock')
     .order('created_at',{ascending:false}).order('id').range(start,start+pageSize);
   const list = get('products');
   list.replaceChildren();
@@ -192,7 +196,7 @@ async function loadProducts() {
     image.src = product.photo;
     const label = document.createElement('span');
     label.textContent = product.name + ' · ' + money.format(product.price_cents / 100) +
-      (product.archived ? ' · Oculto' : product.active ? '' : ' · Agotado');
+      (product.archived ? ' · Oculto' : !product.active || product.stock === 0 ? ' · Agotado' : product.stock === null ? ' · Existencias por confirmar' : ' · ' + product.stock + (product.stock === 1 ? ' pieza' : ' piezas'));
     row.append(image,label,action('Editar',() => edit(product)),action(product.archived ? 'Restaurar' : 'Quitar del catálogo',async event => {
       event.target.disabled = true;
       const {data:changed,error:failure} = await client.from('products').update({archived:!product.archived}).eq('id',product.id).select('id').single();
@@ -230,7 +234,7 @@ productForm.onsubmit = async event => {
   event.preventDefault();
   const id = selected;
   const product = {name:fields.name.value.trim(),detail:fields.detail.value.trim(),category:fields.category.value,
-    price_cents:Math.round(Number(fields.price.value)*100),active:fields.active.checked,featured:fields.featured.checked};
+    price_cents:Math.round(Number(fields.price.value)*100),stock:fields.stock.valueAsNumber,active:fields.active.checked,featured:fields.featured.checked};
   const photo = fields.photo.files[0];
   get('save').disabled = true;
   productStatus.textContent = 'Guardando…';
