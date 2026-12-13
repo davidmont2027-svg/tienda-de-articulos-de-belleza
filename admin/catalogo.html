@@ -1,0 +1,71 @@
+<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Colibríx · Vista del comprador</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff5f7;color:#452437;font:16px system-ui}main{margin:auto;max-width:860px;padding:16px}header{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font:2.2rem Georgia;margin:14px 0 6px}a{color:#702b51}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr));gap:10px}article{min-width:0;background:white;border:1px solid #e9cddc;border-radius:15px;padding:11px;overflow-wrap:anywhere}article img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:9px}h2{font-size:1rem;margin:8px 0}p{margin:6px 0}button{background:#702b51;color:white;border:0;border-radius:8px;padding:8px;font:inherit;min-height:40px;cursor:pointer}button:disabled{opacity:.5;cursor:default}.stepper{display:grid;grid-template-columns:35px 1fr 35px;align-items:center;text-align:center;gap:3px}.stock{font-weight:650;margin:8px 0}[hidden]{display:none!important}
+</style>
+<main><header><h1>Colibríx</h1><a href="./">Volver al panel</a></header><p>Vista privada del comprador. Carrito de prueba.</p><p id="status" role="status">Cargando…</p><p id="total" hidden>Carrito: 0 piezas</p><div class="grid" id="products"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
+const get=id=>document.getElementById(id);
+const currency=new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN'});
+const counts=new Map();
+function element(tag,text,classname) {
+  const node=document.createElement(tag);
+  if(text)node.textContent=text;
+  if(classname)node.className=classname;
+  return node;
+}
+function productCard(product) {
+  const card=element('article');
+  const img=element('img');
+  img.alt='';
+  img.loading='lazy';
+  img.src=product.photo;
+  const stock=product.active ? product.stock : 0;
+  const label=stock===null ? 'Existencias por confirmar' : stock===0 ? 'Agotado' : stock===1 ? 'Queda 1 pieza' : 'Quedan '+stock+' piezas';
+  card.append(img,element('h2',product.name),element('p',product.detail),element('strong',currency.format(product.price_cents/100)+' MXN'),element('p',label,'stock'));
+  if(!stock)return card;
+  const add=element('button','Agregar');
+  const minus=element('button','−');
+  const plus=element('button','+');
+  const countLabel=element('output');
+  const stepper=element('div','','stepper');
+  add.setAttribute('aria-label','Agregar '+product.name);
+  minus.setAttribute('aria-label','Quitar una pieza de '+product.name);
+  plus.setAttribute('aria-label','Agregar una pieza de '+product.name);
+  stepper.hidden=true;
+  stepper.append(minus,countLabel,plus);
+  card.append(add,stepper);
+  function change(delta) {
+    const count=Math.max(0,Math.min(stock,(counts.get(product.id)||0)+delta));
+    counts.set(product.id,count);
+    add.hidden=count>0;
+    stepper.hidden=count===0;
+    plus.disabled=count>=stock;
+    countLabel.textContent=count===1 ? '1 pieza' : count+' piezas';
+    const total=[...counts.values()].reduce((sum,value)=>sum+value,0);
+    get('total').textContent='Carrito: '+total+(total===1?' pieza':' piezas');
+  }
+  add.onclick=()=>{change(1);(plus.disabled ? minus : plus).focus({preventScroll:true});};
+  plus.onclick=()=>{change(1);if(plus.disabled)minus.focus({preventScroll:true});};
+  minus.onclick=()=>{change(-1);if(!stepper.hidden)return;add.focus({preventScroll:true});};
+  return card;
+}
+async function start() {
+  const client=window.supabase.createClient("https://xwaaehamqeovjhfxtlbl.supabase.co","sb_publishable_QlJzkal2e7Nsmqxer6FnVg_77V_HRpy");
+  const {data:{session}}=await client.auth.getSession();
+  if(!session){get('status').textContent='Entra al panel para ver tus productos.';return;}
+  const {data:role,error:roleError}=await client.from('catalog_admins').select('user_id').eq('user_id',session.user.id).maybeSingle();
+  if(roleError || !role){get('status').textContent='Esta cuenta no tiene acceso a la vista privada.';return;}
+  const products=[];
+  for(let offset=0;;offset+=24) {
+    const {data,error}=await client.from('products').select('id,name,detail,price_cents,stock,active,photo').eq('archived',false)
+      .order('created_at',{ascending:false}).order('id').range(offset,offset+23);
+    if(error)throw error;
+    products.push(...data);
+    if(data.length<24)break;
+  }
+  get('status').textContent=products.length?'':'Agrega un producto desde el panel para verlo aquí.';
+  get('total').hidden=!products.length;
+  get('products').append(...products.map(productCard));
+}
+start().catch(()=>{get('status').textContent='No se pudieron cargar los productos. Intenta de nuevo.';});
+</script></html>
