@@ -63,6 +63,7 @@ function productCard(product) {
 }
 async function start() {
   const client=window.supabase.createClient("https://xwaaehamqeovjhfxtlbl.supabase.co","sb_publishable_QlJzkal2e7Nsmqxer6FnVg_77V_HRpy",{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+  const categoriesRequest=client.from('catalog_categories').select('slug,name').order('name');
   const products=[];
   for(let offset=0;;offset+=24) {
     const {data,error}=await client.from('products').select('id,name,detail,price_cents,stock,active,photo,category').eq('archived',false)
@@ -82,6 +83,11 @@ async function start() {
     {name:'Cabello',position:'0% 100%',categories:['cabello']},
     {name:'Colaboraciones',position:'50% 100%',categories:['collabs']}
   ];
+  const {data:categories}=await categoriesRequest;
+  const covered=new Set(groups.flatMap(group=>group.categories??[]));
+  for(const category of categories??[]) {
+    if(!covered.has(category.slug)) groups.push({name:category.name,position:'100% 100%',categories:[category.slug]});
+  }
   const cards=products.map(product=>({category:product.category,node:productCard(product)}));
   get('products').append(...cards.map(card=>card.node));
   const buttons=groups.map(group=>{
