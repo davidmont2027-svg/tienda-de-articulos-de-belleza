@@ -13,7 +13,7 @@
 <div class="actions"><button id="auth-submit">Entrar</button><button type="button" class="secondary" id="auth-switch">Activar mi cuenta</button></div></form>
 </section>
 <div id="admin" hidden>
-<section><div class="actions"><a href="./catalogo.html" style="align-self:center;color:#702b51">Ver catálogo como comprador</a><button type="button" class="secondary" id="sign-out">Cerrar sesión</button></div></section>
+<section><div class="actions"><a href="./catalogo.html" style="align-self:center;color:#702b51">Ver catálogo como comprador</a><button type="button" class="secondary" id="refresh-admin">Actualizar app</button><button type="button" class="secondary" id="sign-out">Cerrar sesión</button></div><p id="admin-refresh-status" role="status" hidden></p></section>
 <section id="new-category" hidden><h2>Nueva categoría</h2>
 <form id="category-form" class="stack"><label>Nombre de la categoría<input name="category_name" maxlength="48" placeholder="Ej. Bolsos" required></label>
 <div class="actions"><button id="save-category">Crear categoría</button><button type="button" class="secondary" id="cancel-category">Cancelar</button></div>
@@ -96,11 +96,12 @@ async function loadCategories() {
   const {data,error} = await client.from('catalog_categories').select('slug,name').order('name');
   if (error) {
     productStatus.textContent = 'No se pudieron cargar las categorías. Recarga el panel.';
-    return;
+    return false;
   }
   const previous = fields.category.value;
   fields.category.replaceChildren(categoryOption('','Elige una categoría'),...data.map(c=>categoryOption(c.slug,c.name)));
   fields.category.value = previous;
+  return true;
 }
 get('open-category').onclick = () => {
   get('new-category').hidden = false;
@@ -245,8 +246,8 @@ async function loadProducts() {
   const {data,error} = await client.from('products').select('id,name,detail,price_cents,category,photo,active,featured,archived,stock')
     .order('created_at',{ascending:false}).order('id').range(start,start+pageSize);
   const list = get('products');
+  if (error) {if (!list.hasChildNodes()) list.textContent = 'No se pudieron cargar los productos.'; return false;}
   list.replaceChildren();
-  if (error) {list.textContent = 'No se pudieron cargar los productos.'; return;}
   if (!data.length) list.textContent = 'Aún no hay productos guardados.';
   get('paging').hidden = page === 0 && data.length <= pageSize;
   get('previous').disabled = page === 0;
@@ -270,9 +271,24 @@ async function loadProducts() {
     }));
     list.append(row);
   }
+  return true;
 }
 get('previous').onclick = () => {page = Math.max(0,page-1); void loadProducts();};
 get('next').onclick = () => {page += 1; void loadProducts();};
+get('refresh-admin').onclick = async () => {
+  const button = get('refresh-admin');
+  const feedback = get('admin-refresh-status');
+  button.disabled = true;
+  feedback.hidden = false;
+  feedback.textContent = 'Actualizando…';
+  try {
+    const results = await Promise.all([loadProducts(),loadCategories()]);
+    if (!results.every(Boolean)) throw new Error();
+    feedback.textContent = 'App actualizada. Guarda cualquier edición pendiente para publicarla.';
+  } catch {
+    feedback.textContent = 'No se pudo actualizar todo. Intenta de nuevo.';
+  } finally {button.disabled = false;}
+};
 
 async function photoData(file) {
   const bitmap = await createImageBitmap(file).catch(() => null);
