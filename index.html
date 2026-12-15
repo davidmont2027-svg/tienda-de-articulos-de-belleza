@@ -27,6 +27,7 @@
 <div id="cart-order" hidden><label for="cart-payment">Forma de pago</label>
 <select id="cart-payment"><option>Depósito bancario</option><option>Transferencia bancaria</option><option>Pago contra entrega (Tepic, Vistas y Xalisco)</option></select>
 <a id="send-cart" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
+<button type="button" id="share-cart-image">Compartir imagen del pedido</button><p id="share-cart-status" class="cart-note" role="status"></p>
 <p class="cart-note">Colibríx te confirma existencias, entrega y total por WhatsApp.</p></div>
 <form method="dialog"><button class="continue-cart">Seguir viendo productos</button></form></dialog>
 <dialog id="product-sheet" class="product-sheet" aria-labelledby="sheet-name">
@@ -81,6 +82,82 @@ function openCart() {
 }
 get('total').onclick=openCart;
 get('cart-payment').onchange=renderCart;
+
+function loadOrderPhoto(source) {
+  return new Promise(resolve=>{
+    const image=new Image();
+    image.onload=()=>resolve(image);
+    image.onerror=()=>resolve(null);
+    image.src=source;
+  });
+}
+get('share-cart-image').onclick=async ()=>{
+  const button=get('share-cart-image');
+  const status=get('share-cart-status');
+  const items=[...counts].filter(([id,quantity])=>quantity&&cartProducts.has(id))
+    .map(([id,quantity])=>({product:cartProducts.get(id),quantity}));
+  if(!items.length)return;
+  button.disabled=true;
+  status.textContent='Preparando imagen…';
+  try {
+    const payment=get('cart-payment').value;
+    const wide=items.length>12;
+    const cols=wide?3:1;
+    const width=wide?1180:720;
+    const row=wide?124:144;
+    const height=180+Math.ceil(items.length/cols)*row;
+    const scale=Math.min(1,14000/height);
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.ceil(width*scale);
+    canvas.height=Math.ceil(height*scale);
+    const ctx=canvas.getContext('2d');
+    ctx.scale(scale,scale);
+    ctx.fillStyle='#fff9f3';ctx.fillRect(0,0,width,height);
+    ctx.fillStyle='#702b51';ctx.font='bold 34px sans-serif';ctx.fillText('Colibríx · Mi pedido',24,50);
+    ctx.fillStyle='#442637';ctx.font='20px sans-serif';ctx.fillText(payment,24,83,width-48);
+    const cell=(width-48)/cols;
+    let subtotal=0;
+    for(let i=0;i<items.length;i++){
+      const {product,quantity}=items[i];
+      const x=24+(i%cols)*cell;
+      const y=104+Math.floor(i/cols)*row;
+      const photo=await loadOrderPhoto(product.photo);
+      const size=wide?82:112;
+      ctx.fillStyle='#f3dde3';ctx.fillRect(x,y,size,size);
+      if(photo){
+        const crop=Math.min(photo.naturalWidth,photo.naturalHeight);
+        ctx.drawImage(photo,(photo.naturalWidth-crop)/2,(photo.naturalHeight-crop)/2,crop,crop,x,y,size,size);
+      }
+      const amount=product.price_cents*quantity;
+      subtotal+=amount;
+      ctx.fillStyle='#442637';ctx.font='bold 20px sans-serif';
+      ctx.fillText(product.name,x+size+12,y+28,cell-size-24);
+      ctx.font='20px sans-serif';
+      ctx.fillText(quantity+' × '+currency.format(product.price_cents/100),x+size+12,y+56,cell-size-24);
+      ctx.fillText(currency.format(amount/100)+' MXN',x+size+12,y+82,cell-size-24);
+    }
+    ctx.fillStyle='#702b51';ctx.font='bold 27px sans-serif';
+    ctx.fillText('Subtotal: '+currency.format(subtotal/100)+' MXN',24,height-30,width-48);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.88));
+    if(!blob)throw Error('No se pudo crear la imagen.');
+    const file=new File([blob],'Pedido-Colibrix.jpg',{type:blob.type});
+    if(navigator.canShare?.({files:[file]})){
+      try {
+        await navigator.share({files:[file]});
+        status.textContent='';
+        return;
+      } catch(error){
+        if(error.name==='AbortError'){status.textContent='';return;}
+      }
+    }
+    const url=URL.createObjectURL(file);
+    const link=document.createElement('a');link.href=url;link.download=file.name;link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    status.textContent='Imagen descargada. Puedes adjuntarla al chat de Colibríx.';
+  } catch {
+    status.textContent='No se pudo preparar la imagen. Intenta de nuevo.';
+  } finally {button.disabled=false;}
+};
 let selectedGroup='';
 function updateCartTotal() {
   const total=[...counts.values()].reduce((sum,value)=>sum+value,0);
