@@ -25,7 +25,7 @@
 <div class="sheet-head"><h2 id="cart-heading">Tu carrito</h2><form method="dialog"><button>Cerrar</button></form></div>
 <ul id="cart-items"></ul><p id="cart-empty">Tu carrito está vacío.</p><p><strong id="cart-total" aria-live="polite"></strong></p>
 <div id="cart-order" hidden><label for="cart-payment">Forma de pago</label>
-<select id="cart-payment"><option>Depósito bancario</option><option>Transferencia bancaria</option><option>Pago contra entrega</option></select>
+<select id="cart-payment"><option>Depósito bancario</option><option>Transferencia bancaria</option><option>Pago contra entrega (Tepic, Vistas y Xalisco)</option></select>
 <a id="send-cart" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
 <p class="cart-note">Colibríx te confirma existencias, entrega y total por WhatsApp.</p></div>
 <form method="dialog"><button class="continue-cart">Seguir viendo productos</button></form></dialog>
@@ -34,7 +34,7 @@
   <img id="sheet-photo" alt="">
   <p id="sheet-detail"></p><p><strong id="sheet-price"></strong></p><p id="sheet-stock"></p>
   <form id="sheet-cart"><label>Cantidad <input id="sheet-quantity" type="number" min="1" step="1" inputmode="numeric" required></label><button type="submit">Agregar al carrito</button></form>
-  <section class="payment-methods" aria-label="Medios de pago"><strong>Medios de pago</strong><ul><li>Depósito bancario</li><li>Transferencia bancaria</li><li>Pago contra entrega</li></ul></section>
+  <section class="payment-methods" aria-label="Medios de pago"><strong>Medios de pago</strong><ul><li>Depósito bancario</li><li>Transferencia bancaria</li><li>Pago contra entrega (Tepic, Vistas y Xalisco)</li></ul></section>
 </dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
 const get=id=>document.getElementById(id);
