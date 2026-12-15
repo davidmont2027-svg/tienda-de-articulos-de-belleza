@@ -14,6 +14,10 @@
 </section>
 <div id="admin" hidden>
 <section><div class="actions"><a href="./catalogo.html" style="align-self:center;color:#702b51">Ver catálogo como comprador</a><button type="button" class="secondary" id="sign-out">Cerrar sesión</button></div></section>
+<section id="new-category" hidden><h2>Nueva categoría</h2>
+<form id="category-form" class="stack"><label>Nombre de la categoría<input name="category_name" maxlength="48" placeholder="Ej. Bolsos" required></label>
+<div class="actions"><button id="save-category">Crear categoría</button><button type="button" class="secondary" id="cancel-category">Cancelar</button></div>
+</form><p id="category-status" role="status"></p></section>
 <section id="editor"><h2 id="product-title">Agregar producto</h2>
 <form id="product-form" class="stack">
 <label class="photo-picker"><strong>Agregar foto o captura</strong><span id="photo-label">Elige una imagen de tu celular</span><input name="photo" type="file" accept="image/*" required></label>
@@ -21,7 +25,8 @@
 
 <label>Precio en pesos mexicanos<input name="price" type="number" inputmode="decimal" step=".01" min=".01" max="999999.99" required></label>
 <label>Piezas en existencia<input name="stock" type="number" inputmode="numeric" min="0" max="999999" step="1" placeholder="Ej. 3" required></label>
-<label>Categoría<select name="category" required><option value="">Elige una categoría</option><option value="rostro">Rostro</option><option value="ojos">Ojos</option><option value="labios">Labios</option><option value="piel">Cuidado facial</option><option value="cuerpo">Cuerpo</option><option value="accesorios">Accesorios</option><option value="bisuteria">Bisutería</option><option value="collabs">Colaboraciones</option><option value="cabello">Cabello</option></select></label>
+<label>Categoría<select name="category" required><option value="">Elige una categoría</option></select></label>
+<div><button type="button" id="open-category" class="secondary">+ Agregar categoría</button></div>
 
 <label>Detalles (opcional)<input name="detail" placeholder="Ej. Dorado, 2 cm" maxlength="180"></label>
 <label class="check"><input name="active" type="checkbox" checked> Disponible</label>
@@ -76,8 +81,67 @@ async function syncAccess(session) {
   get('access').hidden = true;
   get('admin').hidden = false;
   notice.textContent = '';
-  await loadProducts();
+  await Promise.all([loadProducts(),loadCategories()]);
 }
+
+const categoryForm = get('category-form');
+const categoryStatus = get('category-status');
+function categoryOption(slug,name) {
+  const option = document.createElement('option');
+  option.value = slug;
+  option.textContent = name;
+  return option;
+}
+async function loadCategories() {
+  const {data,error} = await client.from('catalog_categories').select('slug,name').order('name');
+  if (error) {
+    productStatus.textContent = 'No se pudieron cargar las categorías. Recarga el panel.';
+    return;
+  }
+  const previous = fields.category.value;
+  fields.category.replaceChildren(categoryOption('','Elige una categoría'),...data.map(c=>categoryOption(c.slug,c.name)));
+  fields.category.value = previous;
+}
+get('open-category').onclick = () => {
+  get('new-category').hidden = false;
+  categoryStatus.textContent = '';
+  categoryForm.elements.category_name.focus();
+};
+get('cancel-category').onclick = () => {
+  get('new-category').hidden = true;
+  get('open-category').focus();
+};
+categoryForm.onsubmit = async event => {
+  event.preventDefault();
+  const name = categoryForm.elements.category_name.value.trim();
+  const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+    .replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  if (!slug || slug === 'todo') {
+    categoryStatus.textContent = 'Escribe un nombre distinto que incluya letras o números.';
+    return;
+  }
+  const button = get('save-category');
+  button.disabled = true;
+  categoryStatus.textContent = 'Guardando…';
+  try {
+    const {error} = await client.from('catalog_categories').insert({slug,name});
+    if (error?.code === '23505') {
+      categoryStatus.textContent = 'Ya existe una categoría con ese nombre.';
+      return;
+    }
+    if (error) throw error;
+    if (![...fields.category.options].some(option=>option.value===slug)) {
+      fields.category.append(categoryOption(slug,name));
+    }
+    fields.category.value = slug;
+    categoryForm.reset();
+    get('new-category').hidden = true;
+    productStatus.textContent = 'Categoría creada y seleccionada.';
+    fields.category.focus();
+  } catch {
+    categoryStatus.textContent = 'No se pudo crear la categoría. Intenta de nuevo.';
+  } finally {button.disabled = false;}
+};
 
 authForm.onsubmit = async event => {
   event.preventDefault();
