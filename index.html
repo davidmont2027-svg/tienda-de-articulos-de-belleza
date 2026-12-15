@@ -52,7 +52,7 @@ function renderCart() {
     if(!product||!quantity)continue;
     const amount=quantity*product.price_cents;
     subtotal+=amount;
-    lines.push(quantity+' × '+product.name+' — '+currency.format(amount/100)+' MXN');
+    lines.push('• '+quantity+' × '+product.name+' — '+currency.format(amount/100)+' MXN');
     const row=element('li');
     const remove=element('button','Quitar');
     remove.type='button';
@@ -70,7 +70,7 @@ function renderCart() {
   get('cart-order').hidden=items.length===0;
   const send=get('send-cart');
   if(items.length) {
-    const message=['Hola, Colibríx. Quisiera hacer este pedido:', ...lines, '', 'Subtotal de productos: '+currency.format(subtotal/100)+' MXN', 'Forma de pago: '+get('cart-payment').value, '¿Me confirman existencias, entrega y total?'].join('\n');
+    const message=['Hola, Colibríx 👋 Este sería mi pedido:', '', ...lines, '', '*Subtotal de productos:* '+currency.format(subtotal/100)+' MXN', '*Forma de pago:* '+get('cart-payment').value, '*Mi colonia:* ______', '', '¿Me confirman si está disponible y cuánto sería en total con la entrega? Gracias 😊'].join('\n');
     send.href='https://wa.me/523111235939?text='+encodeURIComponent(message);
   } else send.removeAttribute('href');
   get('cart-total').textContent='Total de productos: '+currency.format(subtotal/100)+' MXN';
